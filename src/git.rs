@@ -53,8 +53,6 @@ const DEFAULT_SYMLINK_CANDIDATES: &[&str] = &[
     ".venv",
     "venv",
     ".tox",
-    ".mypy_cache",
-    ".pytest_cache",
 ];
 
 pub fn find_repo_root(start: &Path) -> Result<PathBuf, GitError> {
@@ -231,7 +229,7 @@ pub struct WorktreePool {
     unidiff_zero: bool,
     _temp_dir: TempDir,
     all_worktrees: Vec<PathBuf>,
-    available: Mutex<Vec<PathBuf>>,
+    available: Mutex<Vec<(usize, PathBuf)>>,
     cvar: Condvar,
 }
 
@@ -256,13 +254,19 @@ impl WorktreePool {
             all_worktrees.push(wt_path);
         }
 
+        let indexed: Vec<(usize, PathBuf)> = all_worktrees
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (i, p.clone()))
+            .collect();
+
         Ok(WorktreePool {
             repo_root: snapshot.repo_root.clone(),
             base_sha: snapshot.base_sha.clone(),
             symlink_dirs: snapshot.symlink_dirs.clone(),
             unidiff_zero: snapshot.unidiff_zero,
             _temp_dir: temp_dir,
-            available: Mutex::new(all_worktrees.clone()),
+            available: Mutex::new(indexed),
             all_worktrees,
             cvar: Condvar::new(),
         })
@@ -274,14 +278,15 @@ impl WorktreePool {
         subset: &[usize],
         run_cfg: &RunConfig,
     ) -> ProbeResult {
-        let wt_path = self.acquire();
-        let result = self.run_in_worktree(&wt_path, parsed, subset, run_cfg);
-        self.release(wt_path);
+        let (slot_idx, wt_path) = self.acquire();
+        let result = self.run_in_worktree(slot_idx, &wt_path, parsed, subset, run_cfg);
+        self.release(slot_idx, wt_path);
         result
     }
 
     fn run_in_worktree(
         &self,
+        slot_idx: usize,
         wt_path: &Path,
         parsed: &ParsedDiff,
         subset: &[usize],
@@ -308,7 +313,7 @@ impl WorktreePool {
             }
         }
 
-        run_test_command(wt_path, run_cfg)
+        run_test_command(wt_path, slot_idx, run_cfg)
     }
 
     fn reset_worktree(&self, wt_path: &Path) -> Result<(), GitError> {
@@ -328,19 +333,19 @@ impl WorktreePool {
         Ok(())
     }
 
-    fn acquire(&self) -> PathBuf {
+    fn acquire(&self) -> (usize, PathBuf) {
         let mut guard = self.available.lock().unwrap();
         loop {
-            if let Some(p) = guard.pop() {
-                return p;
+            if let Some(slot) = guard.pop() {
+                return slot;
             }
             guard = self.cvar.wait(guard).unwrap();
         }
     }
 
-    fn release(&self, path: PathBuf) {
+    fn release(&self, slot_idx: usize, path: PathBuf) {
         let mut guard = self.available.lock().unwrap();
-        guard.push(path);
+        guard.push((slot_idx, path));
         self.cvar.notify_one();
     }
 }

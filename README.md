@@ -14,7 +14,13 @@
 
 ## Quick start
 
-Download a prebuilt binary from [GitHub Releases](https://github.com/danielkadosh10/diffsect/releases), or build from source with Cargo:
+Linux / macOS (prebuilt binary):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/danielkadosh10/diffsect/main/install.sh | sh
+```
+
+Or build from source with Cargo (Windows zip binaries are also on [GitHub Releases](https://github.com/danielkadosh10/diffsect/releases)):
 
 ```bash
 cargo install --git https://github.com/danielkadosh10/diffsect
@@ -54,9 +60,11 @@ diffsect --all "pytest tests/"
 diffsect --json "pytest tests/"
 ```
 
-### Gitignored dependencies (`node_modules`, `.venv`)
+### Gitignored dependencies and parallel worker slots
 
 Fresh git worktrees do not contain gitignored folders. By default, `diffsect` symlinks top-level gitignored runtime directories (`node_modules`, `.venv`, `venv`, `.tox`) from your repo root into each temporary worktree and keeps them intact between probes. Pass `--symlink <path>` for custom directories or `--no-auto-symlink` to turn this off.
+
+Each probe also receives `DIFFSECT_SLOT` (`0`, `1`, ...) in its environment so stateful test suites can isolate per-worker ports, scratch databases, or `CARGO_TARGET_DIR` caches.
 
 ## Compared to `git bisect`
 

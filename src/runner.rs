@@ -113,12 +113,13 @@ pub fn detect_build_or_syntax_error(output: &str) -> Option<&'static str> {
     None
 }
 
-pub fn run_test_command(cwd: &Path, cfg: &RunConfig) -> ProbeResult {
+pub fn run_test_command(cwd: &Path, slot_idx: usize, cfg: &RunConfig) -> ProbeResult {
     let start = Instant::now();
 
     let mut command = build_shell_command(&cfg.cmd);
     command
         .current_dir(cwd)
+        .env("DIFFSECT_SLOT", slot_idx.to_string())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
