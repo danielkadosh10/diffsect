@@ -1,6 +1,6 @@
 # diffsect
 
-**`git bisect` for hunks.** Parallel 3-state delta debugging (`ddmin`) for failing diffs, huge PRs, and thrashing coding agents — single Rust binary, zero working-tree mutation, built-in MCP server.
+`git bisect` for hunks. Isolate the exact breaking hunk(s) in an uncommitted diff, PR branch, or patch file using parallel delta debugging in temporary git worktrees.
 
 [![CI](https://github.com/danielkadosh10/diffsect/actions/workflows/ci.yml/badge.svg)](https://github.com/danielkadosh10/diffsect/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/danielkadosh10/diffsect)](https://github.com/danielkadosh10/diffsect/releases)
@@ -8,86 +8,73 @@
 
 ![diffsect demo](assets/demo.gif)
 
----
+`git bisect` only works on commits. When a coding agent (Claude Code, Codex, OpenCode) or a big refactor leaves 20 uncommitted hunks across 5 files and breaks a test, you usually end up reading half the diff or watching the agent guess in circles.
 
-### The Problem
+`diffsect` bisects the diff itself. It splits your changes into hunks, tests subsets in parallel inside temporary `git worktree` checkouts (never touching your working tree), finds the smallest set of hunks that still triggers the failure, and checks whether removing just those hunks makes the tests pass again.
 
-`git bisect` only works on **commits**. When Claude Code, Codex, OpenCode, or a messy refactor drops 20 hunks across 5 files into your working tree and breaks a test, `git bisect` can't help—so you (or your agent) burn 15 minutes guessing which edit caused the failure.
+## Quick start
 
-**`diffsect` bisects the diff itself** across isolated `git worktree` sandboxes in parallel, isolates the exact 1-minimal culprit hunk(s), verifies that reverting *only* those hunks makes your tests pass, and can surgically strip just the broken hunk while keeping the rest of your work intact.
+Download a prebuilt binary from [GitHub Releases](https://github.com/danielkadosh10/diffsect/releases), or build from source with Cargo:
 
----
-
-## Why `diffsect`?
-
-| | `git bisect` | `diffsect` |
-|---|---|---|
-| **Granularity** | Whole commits | Individual hunks (or atomic line groups with `--fine`) |
-| **Uncommitted diffs** | No | Yes (working tree, `--staged`, `--range main..HEAD`, `--patch`) |
-| **Touches your working tree?** | Yes (checks out old commits) | **Never** (runs in ephemeral `git worktree` sandboxes) |
-| **Parallelism** | Sequential | Parallel worker pool (`-j 4` by default) |
-| **Split-hunk compile errors** | Manual `git bisect skip` | Automatic 3-state `PASS` / `FAIL` / `UNRESOLVED` handling |
-| **Coupled 2+ hunk bugs** | N/A | Finds 1-minimal coupled culprit sets via `ddmin` |
-| **Coding-agent integration** | CLI only | Built-in **MCP server** (`diffsect mcp`) + drop-in `SKILL.md` |
-
----
-
-## Install
-
-**Prebuilt binaries** (Linux, macOS Apple Silicon/Intel, Windows): download from [GitHub Releases](https://github.com/danielkadosh10/diffsect/releases).
-
-**From source (Cargo):**
 ```bash
 cargo install --git https://github.com/danielkadosh10/diffsect
 ```
 
-Try it immediately in 2 seconds with zero setup:
+Run the built-in demo (creates a temp 20-hunk / 5-file repo and bisects it in under a second):
 
 ```bash
 diffsect demo
 ```
 
----
-
-## Usage
+## Common commands
 
 ```bash
-# 1. Isolate the breaking hunk(s) in your uncommitted changes
+# Find what broke tests in your uncommitted changes
 diffsect "pytest tests/test_auth.py"
 
-# 2. Split tight same-file edits into atomic line-group hunks (-U0)
+# Split nearby edits in the same file into line-level hunks (-U0)
 diffsect --fine "pytest tests/test_auth.py"
 
-# 3. Surgically revert ONLY the culprit hunk(s), keeping all other edits
+# Revert only the breaking hunk(s) and keep the rest of your edits
 diffsect --revert-culprit "pytest tests/test_auth.py"
-# (preview safely first with --revert-culprit --dry-run)
+diffsect --revert-culprit --dry-run "pytest tests/test_auth.py"
 
-# 4. Lock onto a specific error signature (unrelated failures become UNRESOLVED)
+# Match a specific error message (other non-zero exits count as UNRESOLVED)
 diffsect --fail-match "AssertionError: expected 200" "pytest tests/"
 
-# 5. Bisect a whole PR branch or external patch file
+# Bisect a commit range, staged changes, or an external patch file
 diffsect --range main..HEAD "cargo test"
-diffsect --patch agent_fix.diff "npm test"
+diffsect --staged "npm test"
+diffsect --patch changes.diff "pytest"
 
-# 6. Multiple independent bugs in one diff? Peel off every culprit set
+# Find every independent breaking hunk if there is more than one bug
 diffsect --all "pytest tests/"
 
-# 7. Machine-readable JSON output
+# Machine-readable JSON output
 diffsect --json "pytest tests/"
 ```
 
-### Auto-linking `node_modules` / `.venv`
-Fresh `git worktree` checkouts don't copy gitignored dependency directories. By default, `diffsect` automatically symlinks top-level gitignored runtime dirs (`node_modules`, `.venv`, `venv`, `.tox`) into each temporary worktree and preserves them across resets—so `npm test` and `.venv/bin/pytest` work out of the box. Add custom paths with `--symlink <dir>` or disable with `--no-auto-symlink`.
+### Gitignored dependencies (`node_modules`, `.venv`)
 
----
+Fresh git worktrees do not contain gitignored folders. By default, `diffsect` symlinks top-level gitignored runtime directories (`node_modules`, `.venv`, `venv`, `.tox`) from your repo root into each temporary worktree and keeps them intact between probes. Pass `--symlink <path>` for custom directories or `--no-auto-symlink` to turn this off.
 
-## Coding Agent Integration (Claude Code, OpenCode, Codex)
+## Compared to `git bisect`
 
-Stop letting coding agents burn 15 turns guessing across a 400-line diff. Give them `diffsect` as an MCP tool or skill.
+| | `git bisect` | `diffsect` |
+|---|---|---|
+| Granularity | Commits | Individual hunks (or line groups with `--fine`) |
+| Works on uncommitted diffs | No | Yes (working tree, `--staged`, `--range`, `--patch`) |
+| Modifies working tree | Yes | No (runs in temporary `git worktree` sandboxes) |
+| Parallel execution | No | Yes (`-j 4` by default) |
+| Split-hunk compile errors | Manual `git bisect skip` | Automatic `PASS` / `FAIL` / `UNRESOLVED` handling |
+| Coupled multi-hunk bugs | N/A | Finds minimal coupled hunk sets via `ddmin` |
+| Coding agent integration | CLI only | Built-in MCP server (`diffsect mcp`) + `SKILL.md` |
 
-### 1. MCP Server (`diffsect mcp`)
+## Using with coding agents
 
-Add to your Claude Code (`~/.claude.json` / `.mcp.json`), OpenCode, or Codex MCP config:
+### MCP server
+
+`diffsect` includes a stdio MCP server with no extra dependencies. Add it to your Claude Code (`~/.claude.json` or `.mcp.json`), OpenCode, or Codex config:
 
 ```json
 {
@@ -100,32 +87,29 @@ Add to your Claude Code (`~/.claude.json` / `.mcp.json`), OpenCode, or Codex MCP
 }
 ```
 
-Exposes two tools over stdio JSON-RPC 2.0:
-- **`inspect_diff`** — compact file + hunk breakdown (saves context tokens vs. raw `git diff`).
-- **`bisect_diff`** — runs parallel 3-state delta debugging in isolated worktrees and returns the exact culprit hunk(s), `clean_rest_verdict`, and synthesized revert patch.
+It exposes two tools:
+- `inspect_diff`: lists files and hunks as compact JSON without dumping the full diff into context.
+- `bisect_diff`: runs parallel hunk bisection against a test command and returns the culprit hunk(s), clean-rest verification status, and a revert patch.
 
-### 2. Drop-In Agent Skill (`SKILL.md`)
+### Agent skill
+
+Install the included `SKILL.md` (defaults to `~/.claude/skills/diffsect/SKILL.md`):
 
 ```bash
-# Installs to ~/.claude/skills/diffsect/SKILL.md (or pass --dir / --stdout)
 diffsect install-skill
 ```
 
----
+## How it works
 
-## How It Works
-
-1. **Exact Unified-Diff Synthesis (`src/diff.rs`):** Parses any unified diff into discrete hunks (including new files, deleted files, and binary/mode entries). When synthesizing a subset patch $S \subseteq H$, `diffsect` recalculates every hunk's `new_start` offset from cumulative line deltas so `git apply` succeeds even when earlier hunks in the same file are omitted. Likewise, `--revert-culprit` synthesizes an exact forward inverse patch against your current working tree.
-2. **Parallel Isolated Worktrees (`src/git.rs`):** Spawns a bounded pool of detached `git worktree` slots inside a temp directory with RAII cleanup (`Drop` removes worktrees and prunes git metadata—zero leaked worktrees).
-3. **3-State Parallel `ddmin` (`src/ddmin.rs`, `src/runner.rs`):**
-   - Pre-flight runs `base` ($\emptyset$) and `full` ($H$) in parallel to confirm `PASS → FAIL`.
-   - If the full diff fails with a runtime test assertion (not a syntax/compile error), intermediate subsets that hit `SyntaxError`, `NameError`, `error[E...]`, `Cannot find module`, timeouts, or `--unresolved-exit` codes are classified as **`UNRESOLVED`** rather than `FAIL`—preventing broken split hunks from misleading the search.
-   - If the full diff *itself* fails with a syntax/compile error, `diffsect` automatically disables build-error filtering so you can bisect compile errors too.
-   - Memoizes every tested subset and evaluates chunks/complements in parallel batches.
-4. **Clean Rest Verification:** Once a 1-minimal culprit set $C$ is isolated, `diffsect` tests $H \setminus C$ to confirm whether removing *only* $C$ restores a green test suite while preserving every other hunk.
-
----
+1. **Diff parsing and patch synthesis (`src/diff.rs`):** Parses a unified diff into individual hunks (including new, deleted, and binary files). Dropping an earlier hunk shifts line numbers for later hunks in the same file, so `diffsect` recalculates hunk header offsets from cumulative line deltas before passing subset patches to `git apply`. `--revert-culprit` builds an exact forward patch against your current working tree so only the culprit hunks are removed.
+2. **Temporary worktree pool (`src/git.rs`):** Creates a small pool of detached `git worktree` directories in a temp folder and reuses them across worker threads. All worktrees are removed and pruned automatically on exit.
+3. **3-state parallel delta debugging (`src/ddmin.rs`, `src/runner.rs`):**
+   - Runs the base commit (empty diff) and full diff in parallel up front to verify `PASS` -> `FAIL`.
+   - Splitting coupled hunks often triggers `SyntaxError`, `NameError`, `error[E...]`, or missing imports. When the full diff failed on a real test assertion, intermediate probes that hit syntax/compile errors or timeouts are marked `UNRESOLVED` instead of `FAIL`, so broken splits do not mislead the search.
+   - If the full diff itself fails with a syntax or compile error, that filter turns off automatically so you can bisect compile errors too.
+   - Every evaluated subset is memoized and chunks are probed in parallel batches.
+4. **Clean-rest check:** After isolating the culprit hunk(s), `diffsect` runs one final probe with every *other* hunk applied. If it passes, you know removing just the culprit fixes the suite while keeping the rest of the diff intact.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).
