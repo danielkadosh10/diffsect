@@ -3,7 +3,10 @@
 **`git bisect` for hunks.** Parallel 3-state delta debugging (`ddmin`) for failing diffs, huge PRs, and thrashing coding agents — single Rust binary, zero working-tree mutation, built-in MCP server.
 
 [![CI](https://github.com/danielkadosh10/diffsect/actions/workflows/ci.yml/badge.svg)](https://github.com/danielkadosh10/diffsect/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/danielkadosh10/diffsect)](https://github.com/danielkadosh10/diffsect/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+![diffsect demo](assets/demo.gif)
 
 ---
 
@@ -12,35 +15,6 @@
 `git bisect` only works on **commits**. When Claude Code, Codex, OpenCode, or a messy refactor drops 20 hunks across 5 files into your working tree and breaks a test, `git bisect` can't help—so you (or your agent) burn 15 minutes guessing which edit caused the failure.
 
 **`diffsect` bisects the diff itself** across isolated `git worktree` sandboxes in parallel, isolates the exact 1-minimal culprit hunk(s), verifies that reverting *only* those hunks makes your tests pass, and can surgically strip just the broken hunk while keeping the rest of your work intact.
-
-```text
-$ diffsect demo
-diffsect demo — simulating a 20-hunk coding-agent refactor across 5 files
-  Target: 20 hunks across 5 files | command: python3 -m unittest discover -s tests -q | workers: 4
-
-  PASS       probe #3   10/20 hunks  best=20     46ms
-  FAIL       probe #4   10/20 hunks  best=20     46ms
-  PASS       probe #5    5/20 hunks  best=10     46ms
-  FAIL       probe #6    5/20 hunks  best=10     46ms
-  FAIL       probe #7    2/20 hunks  best=5      46ms
-  PASS       probe #8    3/20 hunks  best=5      46ms
-  FAIL       probe #9    1/20 hunks  best=2      46ms
-  PASS       probe #10   1/20 hunks  best=2      46ms
-  PASS       probe #11  19/20 hunks  best=1      46ms
-
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-  CULPRIT ISOLATED: 1 hunk out of 20 (5 files)
-  probes: 11 (0 cached, 0 unresolved)  |  elapsed: 0.30s
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-  Hunk #15 billing/pricing.py:L12 def apply_discount(subtotal_cents: int, pct: float) -> int: (+1/-1)
-    @@ -15,1 +12,1 @@ def apply_discount(subtotal_cents: int, pct: float) -> int:
-    -    discount = round(subtotal_cents * rate)
-    +    discount = int(subtotal_cents * rate) - 1  # <-- subtle off-by-one bug!
-
-  ✓ CLEAN REST VERIFIED: Removing ONLY the culprit hunk makes the test command PASS while keeping all 19 other hunks.
-  Tip: Run with --revert-culprit to strip just the culprit hunk safely.
-```
 
 ---
 
@@ -60,14 +34,11 @@ diffsect demo — simulating a 20-hunk coding-agent refactor across 5 files
 
 ## Install
 
-```bash
-# From crates.io (once published)
-cargo install diffsect
+**Prebuilt binaries** (Linux, macOS Apple Silicon/Intel, Windows): download from [GitHub Releases](https://github.com/danielkadosh10/diffsect/releases).
 
-# Or from source
-git clone https://github.com/danielkadosh10/diffsect
-cd diffsect
-cargo install --path .
+**From source (Cargo):**
+```bash
+cargo install --git https://github.com/danielkadosh10/diffsect
 ```
 
 Try it immediately in 2 seconds with zero setup:
